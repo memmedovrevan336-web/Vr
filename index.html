@@ -23,24 +23,32 @@ const V='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const c=document.getElementById('c'),g=c.getContext('2d'),eye=document.createElement('canvas'),x=eye.getContext('2d');
 const video=document.createElement('video');video.muted=true;video.playsInline=true;
 const msg=document.getElementById('msg');
-let lm,hands=[],lastT=-1,view='home',score=0,ball={x:0,y:0},color=0,yaw=0,pitch=0,query='',scroll=0,y0=null,p0=0,flash=null;
+let lm,hands=[],lastT=-1,view='home',score=0,ball={x:0,y:0},color=0,yaw=0,pitch=0,query='',y0=null,p0=0,flash=null;
 const colors=['#17124a','#0b4a47','#5a1c3a'],state=[{},{}];
 const move=()=>ball={x:Math.random()*500-250,y:Math.random()*160-90};
-const frames=[0,1].map(()=>{const d=document.createElement('div'),f=document.createElement('iframe');
- d.style.cssText='position:fixed;display:none;overflow:hidden;background:#fff;opacity:.9';
- f.style.cssText='width:668px;height:2400px;border:0;transform-origin:0 0';d.append(f);document.body.append(d);return d});
+let results=[],lines=[],page=0,note='';
+const api=q=>fetch('https://az.wikipedia.org/w/api.php?format=json&origin=*&action=query&'+q).then(r=>r.json());
+async function search(){view='web';results=[];note='Axtarılır…';
+ try{results=(await api('list=search&srlimit=4&srsearch='+encodeURIComponent(query))).query.search.map(r=>r.title);note='Nəticə tapılmadı'}catch{note='İnternet xətası'}}
+async function read(t){view='read';page=0;lines=['Yüklənir…'];
+ try{const text=Object.values((await api('prop=extracts&explaintext=1&titles='+encodeURIComponent(t))).query.pages)[0].extract||'Mətn yoxdur';
+  lines=[t];let l='';for(const word of text.split(/\s+/)){if((l+' '+word).length>52){lines.push(l);l=word}else l=(l+' '+word).trim()}lines.push(l)}catch{lines=['İnternet xətası']}}
 function buttons(){
  const B=(x,y,w,h,t,f)=>({x,y,w,h,t,f});
  const back=B(0,140,180,56,'Ana ekran',()=>view='home');
- if(view==='web')return[B(-220,235,180,56,'Yeni axtarış',()=>view='google'),B(0,235,180,56,'▲ Yuxarı',()=>scroll=Math.max(0,scroll-220)),B(220,235,180,56,'▼ Aşağı',()=>scroll=Math.min(2000,scroll+220))];
+ if(view==='web')return[...results.map((t,i)=>B(0,-135+i*62,620,54,t.length>44?t.slice(0,43)+'…':t,()=>read(t))),
+  ...(results.length?[]:[B(0,-30,600,60,note,null)]),B(0,140,240,56,'Yeni axtarış',()=>view='google')];
+ if(view==='read'){const t=B(0,-35,640,270,lines.slice(page*7,page*7+7).join('\n'),null);t.fs=22;
+  return[t,B(-220,140,180,56,'Nəticələr',()=>view='web'),B(0,140,180,56,'▲ Əvvəlki',()=>page=Math.max(0,page-1)),
+   B(220,140,180,56,'▼ Sonrakı',()=>page=Math.min(Math.ceil(lines.length/7)-1,page+1))]}
  if(view==='google'){
   const K=['qüertyuiopöğ','asdfghjklıə','zxcvbnmçş'].flatMap((r,n)=>[...r].map((ch,i)=>B((i-(r.length-1)/2)*54,-80+n*58,48,50,ch,()=>query+=ch)));
   return[B(0,-148,600,50,query||'Axtarış sözü yazın',null),...K,
    B(-240,120,140,50,'Geri',()=>view='home'),B(-70,120,160,50,'Boşluq',()=>query+=' '),B(90,120,120,50,'Sil',()=>query=query.slice(0,-1)),
-   B(240,120,140,50,'Axtar',()=>{if(query.trim()){view='web';scroll=0;frames.forEach(f=>f.firstChild.src='https://www.google.com/search?igu=1&q='+encodeURIComponent(query))}})];
+   B(240,120,140,50,'Axtar',()=>{if(query.trim())search()})];
  }
  if(view==='home')return[
-  B(0,-130,240,60,'🔍 Google',()=>view='google'),
+  B(0,-130,240,60,'🔍 Axtarış',()=>view='google'),
   B(-200,0,170,150,'🕒\nSaat',()=>view='clock'),
   B(0,0,170,150,'🎯\nOyun',()=>{view='game';score=0;move()}),
   B(200,0,170,150,'🌈\nRəng',()=>color=(color+1)%3),
@@ -58,20 +66,19 @@ function frame(now){
  const d=Math.atan2(Math.sin(yaw-(y0??yaw)),Math.cos(yaw-(y0??yaw)));
  const s=Math.min(w/760,h/520),tx=w/2-d*w*.9,ty=h/2+(pitch-(y0===null?pitch:p0))*w*.9;
  const B=buttons(),pts=hands.map(l=>l.map(p=>({x:ox+p.x*vw*k,y:oy+p.y*vh*k})));
- const r=devicePixelRatio,z=s/r;
- frames.forEach((d,i)=>{d.style.display=view==='web'?'block':'none';
-  Object.assign(d.style,{left:(i*w+tx-334*s)/r+'px',top:(ty-184*s)/r+'px',width:668*z+'px',height:368*z+'px'});
-  d.firstChild.style.transform=`scale(${z}) translateY(${-scroll}px)`});
  const hover=new Set();let press=null;
  [0,1].forEach(i=>{
   const p=pts[i],st=state[i];if(!p){state[i]={};return}
   const size=Math.hypot(p[9].x-p[0].x,p[9].y-p[0].y),pinch=Math.hypot(p[8].x-p[4].x,p[8].y-p[4].y)<size*.3;
-  const fx=(p[8].x-tx)/s,fy=(p[8].y-ty)/s;
-  const b=B.find(b=>b.f&&Math.abs(fx-b.x)<b.w/2&&Math.abs(fy-b.y)<b.h/2);
-  st.h=(st.h||[]).filter(e=>now-e.t<350);
-  const push=st.h.length>3&&size>Math.min(...st.h.map(e=>e.s))*1.14;
-  st.h.push({t:now,s:size});
-  if(b){hover.add(b.t);if((push||(pinch&&!st.pinch))&&now-(st.last||0)>700){press=b;st.last=now;st.h=[]}}
+  const fx=(p[8].x-tx)/s,fy=(p[8].y-ty)/s,depth=hands[i][8].z-hands[i][5].z;
+  const under=B.find(b=>b.f&&Math.abs(fx-b.x)<b.w/2&&Math.abs(fy-b.y)<b.h/2);
+  st.h=(st.h||[]).filter(e=>now-e.t<400);
+  // irəli = arxa kameradan uzağa: əl kiçilir və ya barmaq ucu dərinə gedir
+  const push=st.h.length>2&&(size<Math.max(...st.h.map(e=>e.s))*.92||depth-Math.min(...st.h.map(e=>e.z))>.035);
+  // itələyəndə nişan sürüşür, ona görə əvvəlki düymə götürülür
+  const old=push&&st.h.find(e=>e.b),b=old?B.find(q=>q.t===old.b)||under:under;
+  st.h.push({t:now,s:size,z:depth,b:under?.t});
+  if(b){hover.add(b.t);if((push||(pinch&&!st.pinch))&&now-(st.last||0)>800){press=b;st.last=now;st.h=[]}}
   st.pinch=pinch;
  });
  x.save();x.translate(tx,ty);x.scale(s,s);
@@ -82,7 +89,7 @@ function frame(now){
   const on=hover.has(b.t)||(flash&&flash.t===b.t&&now<flash.until);
   box(b.x,b.y,b.w,b.h,18,on?'#ffd166':'#ffffff26');
   x.fillStyle=on?'#1b1340':'#fff';
-  const lines=b.t.split('\n'),f=view==='clock'&&!b.f?70:b.h>100?36:24;
+  const lines=b.t.split('\n'),f=b.fs||(view==='clock'&&!b.f?70:b.h>100?36:24);
   x.font=`700 ${f}px system-ui`;lines.forEach((t,i)=>x.fillText(t,b.x,b.y+(i-(lines.length-1)/2)*f*1.3));
  }
  x.restore();
