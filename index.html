@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>VR Televizor</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font-family:system-ui,sans-serif;touch-action:none}
+canvas{width:100%;height:100%;display:block}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px;background:#1b1340}
+button{font-size:18px;font-weight:700;padding:14px 32px;border:0;border-radius:40px;background:#ffd166;color:#1b1340}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="start">
+<div>Telefonu yan çevirin. Düyməyə şəhadət barmağınızı tutun, sonra barmağı irəli itələyin və ya baş barmaqla birləşdirin.</div>
+<button id="go">Kameranı aç</button>
+<div id="msg"></div>
+</div>
+<script type="module">
+const V='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const c=document.getElementById('c'),g=c.getContext('2d'),eye=document.createElement('canvas'),x=eye.getContext('2d');
+const video=document.createElement('video');video.muted=true;video.playsInline=true;
+const msg=document.getElementById('msg');
+let lm,hands=[],lastT=-1,view='home',score=0,ball={x:0,y:0},color=0,yaw=0,pitch=0,y0=null,p0=0,flash=null;
+const colors=['#17124a','#0b4a47','#5a1c3a'],state=[{},{}];
+const move=()=>ball={x:Math.random()*500-250,y:Math.random()*160-90};
+function buttons(){
+ const B=(x,y,w,h,t,f)=>({x,y,w,h,t,f});
+ const back=B(0,140,180,56,'Ana ekran',()=>view='home');
+ if(view==='home')return[
+  B(-200,0,170,150,'🕒\nSaat',()=>view='clock'),
+  B(0,0,170,150,'🎯\nOyun',()=>{view='game';score=0;move()}),
+  B(200,0,170,150,'🌈\nRəng',()=>color=(color+1)%3),
+  B(0,140,240,56,'Mərkəzə gətir',()=>{y0=yaw;p0=pitch})];
+ if(view==='clock')return[B(0,-20,420,140,new Date().toLocaleTimeString('az-AZ'),null),back];
+ return[B(ball.x,ball.y,90,90,'🎯',()=>{score++;move()}),B(-250,140,120,50,'Xal: '+score,null),back];
+}
+function box(X,Y,w,h,r,fill){x.fillStyle=fill;x.beginPath();x.roundRect(X-w/2,Y-h/2,w,h,r);x.fill()}
+function frame(now){
+ const W=c.width=innerWidth*devicePixelRatio,H=c.height=innerHeight*devicePixelRatio,w=eye.width=W/2|0,h=eye.height=H;
+ const vw=video.videoWidth||640,vh=video.videoHeight||480,k=Math.max(w/vw,h/vh),ox=(w-vw*k)/2,oy=(h-vh*k)/2;
+ x.drawImage(video,ox,oy,vw*k,vh*k);
+ if(lm&&video.readyState>1&&video.currentTime!==lastT){lastT=video.currentTime;hands=lm.detectForVideo(video,now).landmarks}
+ if(y0===null&&yaw){y0=yaw;p0=pitch}
+ const d=Math.atan2(Math.sin(yaw-(y0??yaw)),Math.cos(yaw-(y0??yaw)));
+ const s=Math.min(w/760,h/520),tx=w/2-d*w*.9,ty=h/2+(pitch-(y0===null?pitch:p0))*w*.9;
+ const B=buttons(),pts=hands.map(l=>l.map(p=>({x:ox+p.x*vw*k,y:oy+p.y*vh*k})));
+ const hover=new Set();let press=null;
+ [0,1].forEach(i=>{
+  const p=pts[i],st=state[i];if(!p){state[i]={};return}
+  const size=Math.hypot(p[9].x-p[0].x,p[9].y-p[0].y),pinch=Math.hypot(p[8].x-p[4].x,p[8].y-p[4].y)<size*.3;
+  const fx=(p[8].x-tx)/s,fy=(p[8].y-ty)/s;
+  const b=B.find(b=>b.f&&Math.abs(fx-b.x)<b.w/2&&Math.abs(fy-b.y)<b.h/2);
+  st.h=(st.h||[]).filter(e=>now-e.t<350);
+  const push=st.h.length>3&&size>Math.min(...st.h.map(e=>e.s))*1.14;
+  st.h.push({t:now,s:size});
+  if(b){hover.add(b.t);if((push||(pinch&&!st.pinch))&&now-(st.last||0)>700){press=b;st.last=now;st.h=[]}}
+  st.pinch=pinch;
+ });
+ x.save();x.translate(tx,ty);x.scale(s,s);
+ box(0,205,90,40,4,'#222');box(0,232,260,16,8,'#222');
+ box(0,0,700,400,26,'#0d0d0f');box(0,0,668,368,10,colors[color]);
+ x.textAlign='center';x.textBaseline='middle';
+ for(const b of B){
+  const on=hover.has(b.t)||(flash&&flash.t===b.t&&now<flash.until);
+  box(b.x,b.y,b.w,b.h,18,on?'#ffd166':'#ffffff26');
+  x.fillStyle=on?'#1b1340':'#fff';
+  const lines=b.t.split('\n'),f=view==='clock'&&!b.f?70:b.h>100?36:24;
+  x.font=`700 ${f}px system-ui`;lines.forEach((t,i)=>x.fillText(t,b.x,b.y+(i-(lines.length-1)/2)*f*1.3));
+ }
+ x.restore();
+ x.strokeStyle='#5ef2ff';x.fillStyle='#ffd166';x.lineWidth=h*.008;
+ for(const p of pts){
+  for(const chain of [[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]]){
+   x.beginPath();chain.forEach((i,n)=>n?x.lineTo(p[i].x,p[i].y):x.moveTo(p[i].x,p[i].y));x.stroke()}
+  x.beginPath();x.arc(p[8].x,p[8].y,h*.022,0,7);x.fill();
+ }
+ if(press){flash={t:press.t,until:now+200};press.f();navigator.vibrate?.(40)}
+ g.drawImage(eye,0,0);g.drawImage(eye,w,0);g.fillStyle='#000';g.fillRect(w-2,0,4,H);
+ requestAnimationFrame(frame);
+}
+function orient(e){
+ if(e.alpha==null)return;
+ const r=Math.PI/180,a=e.alpha*r,b=e.beta*r,q=e.gamma*r;
+ const X=-(Math.cos(a)*Math.sin(q)+Math.sin(a)*Math.sin(b)*Math.cos(q));
+ const Y=-(Math.sin(a)*Math.sin(q)-Math.cos(a)*Math.sin(b)*Math.cos(q));
+ yaw=Math.atan2(X,Y);pitch=Math.asin(Math.max(-1,Math.min(1,-Math.cos(b)*Math.cos(q))));
+}
+document.getElementById('go').onclick=async()=>{
+ try{if(await DeviceOrientationEvent.requestPermission?.()!=='denied')addEventListener('deviceorientation',orient)}catch{addEventListener('deviceorientation',orient)}
+ try{
+  msg.textContent='Yüklənir…';
+  video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}}});
+  await video.play();
+  const {HandLandmarker,FilesetResolver}=await import(V+'/vision_bundle.mjs');
+  lm=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(V+'/wasm'),{
+   baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},
+   runningMode:'VIDEO',numHands:2});
+  document.getElementById('start').remove();
+  try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch{}
+  try{await navigator.wakeLock.request('screen')}catch{}
+  requestAnimationFrame(frame);
+ }catch(e){msg.textContent='Açılmadı: '+e.message}
+};
+</script>
+</body>
+</html>
