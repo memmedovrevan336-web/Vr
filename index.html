@@ -34,7 +34,6 @@ async function read(t){view='read';page=0;lines=['Yüklənir…'];
  try{const text=Object.values((await api('prop=extracts&explaintext=1&titles='+encodeURIComponent(t))).query.pages)[0].extract||'Mətn yoxdur';
   lines=[t];let l='';for(const word of text.split(/\s+/)){if((l+' '+word).length>52){lines.push(l);l=word}else l=(l+' '+word).trim()}lines.push(l)}catch{lines=['İnternet xətası']}}
 let ax=0,ay=0;
-const hl=document.createElement('canvas'),hx=hl.getContext('2d');
 const chains=[[0,1,2,3,4],[0,5,6,7,8],[9,10,11,12],[13,14,15,16],[0,17,18,19,20]];
 function buttons(){
  const B=(x,y,w,h,t,f)=>({x,y,w,h,t,f});
@@ -77,7 +76,7 @@ function frame(now){
   const open=[8,12,16,20].filter(t=>dist(p[t],p[0])>dist(p[t-2],p[0])*1.1);
   if(!open.length){ // yumruq: tutub sürüşdür
    if(st.grab){const mx=p[9].x-st.grab.x,my=p[9].y-st.grab.y;
-    if(view==='read')page=Math.min(Math.max(0,lines.length-7),Math.max(0,page-my/(30*s)));else{ax+=mx;ay+=my}}
+    if(view==='read')page=Math.min(Math.max(0,lines.length-7),Math.max(0,page-my/(30*s)));else{ax=Math.max(-w*.2,Math.min(w*.2,ax+mx));ay=Math.max(-h*.2,Math.min(h*.2,ay+my))}}
    state[i]={grab:p[9]};return}
   st.grab=null;
   let tip=8,under;
@@ -107,15 +106,19 @@ function frame(now){
   x.font=`700 ${f}px system-ui`;lines.forEach((t,i)=>x.fillText(t,b.x,b.y+(i-(lines.length-1)/2)*f*1.3));
  }
  x.restore();
- hl.width=w;hl.height=h;hx.lineCap=hx.lineJoin='round';hx.strokeStyle=hx.fillStyle='#000';
+ // əl forması ilə kəsib yalnız o hissəni televizorun üstünə çəkirik
  for(const p of pts){
-  const u=Math.hypot(p[9].x-p[0].x,p[9].y-p[0].y);
-  const path=c=>{hx.beginPath();c.forEach((i,n)=>n?hx.lineTo(p[i].x,p[i].y):hx.moveTo(p[i].x,p[i].y))};
-  path([0,1,2,5,9,13,17]);hx.fill();hx.lineWidth=u*.3;hx.stroke();
-  chains.forEach((c,n)=>{hx.lineWidth=u*(n?.25:.33);path(c);hx.stroke()});
-  hx.lineWidth=u*.6;path([0,9]);hx.stroke();
+  const u=Math.hypot(p[9].x-p[0].x,p[9].y-p[0].y),m=new Path2D();
+  const poly=a=>{let q=0;a.forEach((v,i)=>{const n=a[(i+1)%a.length];q+=v.x*n.y-n.x*v.y});if(q<0)a.reverse();
+   a.forEach((v,i)=>i?m.lineTo(v.x,v.y):m.moveTo(v.x,v.y));m.closePath()};
+  const seg=(a,b,r)=>{const d=Math.hypot(b.x-a.x,b.y-a.y)||1,nx=-(b.y-a.y)/d*r,ny=(b.x-a.x)/d*r;
+   poly([{x:a.x-nx,y:a.y-ny},{x:b.x-nx,y:b.y-ny},{x:b.x+nx,y:b.y+ny},{x:a.x+nx,y:a.y+ny}]);
+   for(const v of [a,b]){m.moveTo(v.x+r,v.y);m.arc(v.x,v.y,r,0,7);m.closePath()}};
+  poly([0,1,2,5,9,13,17].map(i=>p[i]));
+  chains.forEach((c,n)=>c.slice(1).forEach((i,j)=>seg(p[c[j]],p[i],u*(n?.13:.17))));
+  seg(p[0],p[9],u*.3);
+  x.save();x.clip(m);x.drawImage(video,ox,oy,vw*k,vh*k);x.restore();
  }
- if(pts.length){hx.globalCompositeOperation='source-in';hx.drawImage(video,ox,oy,vw*k,vh*k);x.drawImage(hl,0,0)}
  if(ring){x.strokeStyle='#ffd166';x.lineWidth=h*.01;x.beginPath();x.arc(ring.p.x,ring.p.y,h*.035,-1.57,-1.57+ring.k*6.283);x.stroke()}
  if(press){flash={t:press.t,until:now+200};press.f();navigator.vibrate?.(40)}
  g.drawImage(eye,0,0);g.drawImage(eye,w,0);g.fillStyle='#000';g.fillRect(w-2,0,4,H);
